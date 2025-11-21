@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 
-const readline = require('readline');
+const { Server } = require("@modelcontextprotocol/sdk/server/index.js");
+const { StdioServerTransport } = require("@modelcontextprotocol/sdk/server/stdio.js");
+const {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListToolsRequestSchema,
+  McpError,
+} = require("@modelcontextprotocol/sdk/types.js");
 const axios = require('axios');
-const crypto = require('crypto');
-const fs = require('fs');
 
 // Parse config options
 let config = {};
@@ -13,6 +18,7 @@ try {
   if (configFileArg) {
     const configFilePath = configFileArg.split('=')[1] || process.argv[process.argv.indexOf(configFileArg) + 1];
     console.error(`Reading config file: ${configFilePath}`);
+    const fs = require('fs');
     const fileContents = fs.readFileSync(configFilePath, 'utf8');
     config = JSON.parse(fileContents);
     console.error(`Loaded config from file: ${configFilePath}`);
@@ -84,207 +90,368 @@ const apiClient = axios.create({
   }
 });
 
-// Output initialization message immediately on startup
-console.log(JSON.stringify({
-  type: 'initialize',
-  status: 'ready',
-  version: '1.0.0',
-  tools: [
-    'dataforseo_serp',
-    'dataforseo_keywords_data',
-    'dataforseo_backlinks',
-    'dataforseo_onpage',
-    'dataforseo_domain_analytics',
-    'dataforseo_app_data',
-    'dataforseo_merchant',
-    'dataforseo_business_data'
-  ]
-}));
+class DataForSEOServer {
+  constructor() {
+    this.server = new Server(
+      {
+        name: "dataforseo-server",
+        version: "0.1.0",
+      },
+      {
+        capabilities: {
+          tools: {},
+        },
+      }
+    );
 
-// Set up readline interface for stdio
-const rl = readline.createInterface({
-  input: process.stdin,
-  output: process.stdout,
-  terminal: false
-});
-
-// Process each line from stdin as a request
-rl.on('line', async (line) => {
-  try {
-    // Parse the incoming JSON request
-    const request = JSON.parse(line);
+    this.setupToolHandlers();
     
-    // Generate a unique ID for this request
-    const requestId = crypto.randomUUID();
-    
-    // Handle initialize request
-    if (request.type === 'initialize') {
-      console.log(JSON.stringify({
-        type: 'initialize',
-        id: requestId,
-        status: 'ready',
-        version: '1.0.0',
-        tools: [
-          'dataforseo_serp',
-          'dataforseo_keywords_data',
-          'dataforseo_backlinks',
-          'dataforseo_onpage',
-          'dataforseo_domain_analytics',
-          'dataforseo_app_data',
-          'dataforseo_merchant',
-          'dataforseo_business_data'
-        ]
-      }));
-      return;
-    }
-    
-    // Process based on request type
-    let response;
-    
-    if (request.type === 'dataforseo_serp') {
-      // SERP API request
-      const apiResponse = await apiClient.post('/serp/google/organic/live/advanced', [{
-        keyword: request.keyword,
-        location_code: request.location_code || 2840,
-        language_code: request.language_code || "en",
-        device: request.device || "desktop",
-        os: request.os || "windows"
-      }]);
-      
-      response = {
-        type: 'dataforseo_serp',
-        id: requestId,
-        results: apiResponse.data.tasks[0].result,
-        status: 'success'
-      };
-    } 
-    else if (request.type === 'dataforseo_keywords_data') {
-      // Keywords Data API request
-      const apiResponse = await apiClient.post('/keywords_data/google/search_volume/live', [{
-        keywords: request.keywords,
-        location_code: request.location_code || 2840,
-        language_code: request.language_code || "en"
-      }]);
-      
-      response = {
-        type: 'dataforseo_keywords_data',
-        id: requestId,
-        results: apiResponse.data.tasks[0].result,
-        status: 'success'
-      };
-    }
-    else if (request.type === 'dataforseo_backlinks') {
-      // Backlinks API request
-      const apiResponse = await apiClient.post('/backlinks/summary/live', [{
-        target: request.target,
-        limit: request.limit || 100
-      }]);
-      
-      response = {
-        type: 'dataforseo_backlinks',
-        id: requestId,
-        results: apiResponse.data.tasks[0].result,
-        status: 'success'
-      };
-    }
-    else if (request.type === 'dataforseo_onpage') {
-      // On-Page API request
-      const apiResponse = await apiClient.post('/on_page/instant_pages', [{
-        url: request.url,
-        check_spell: request.check_spell || true,
-        enable_javascript: request.enable_javascript || true
-      }]);
-      
-      response = {
-        type: 'dataforseo_onpage',
-        id: requestId,
-        results: apiResponse.data.tasks[0].result,
-        status: 'success'
-      };
-    }
-    else if (request.type === 'dataforseo_domain_analytics') {
-      // Domain Analytics API request
-      const apiResponse = await apiClient.post('/domain_analytics/whois/live', [{
-        domain: request.domain
-      }]);
-      
-      response = {
-        type: 'dataforseo_domain_analytics',
-        id: requestId,
-        results: apiResponse.data.tasks[0].result,
-        status: 'success'
-      };
-    }
-    else if (request.type === 'dataforseo_app_data') {
-      // App Data API request
-      const apiResponse = await apiClient.post('/app_data/google/app_info/live', [{
-        app_id: request.app_id
-      }]);
-      
-      response = {
-        type: 'dataforseo_app_data',
-        id: requestId,
-        results: apiResponse.data.tasks[0].result,
-        status: 'success'
-      };
-    }
-    else if (request.type === 'dataforseo_merchant') {
-      // Merchant API request
-      const apiResponse = await apiClient.post('/merchant/google/products/live', [{
-        keyword: request.keyword,
-        location_code: request.location_code || 2840,
-        language_code: request.language_code || "en"
-      }]);
-      
-      response = {
-        type: 'dataforseo_merchant',
-        id: requestId,
-        results: apiResponse.data.tasks[0].result,
-        status: 'success'
-      };
-    }
-    else if (request.type === 'dataforseo_business_data') {
-      // Business Data API request
-      const apiResponse = await apiClient.post('/business_data/google/my_business_info/live', [{
-        keyword: request.keyword,
-        location_code: request.location_code || 2840,
-        language_code: request.language_code || "en"
-      }]);
-      
-      response = {
-        type: 'dataforseo_business_data',
-        id: requestId,
-        results: apiResponse.data.tasks[0].result,
-        status: 'success'
-      };
-    }
-    else {
-      response = {
-        type: 'error',
-        id: requestId,
-        error: 'Unsupported request type',
-        status: 'error'
-      };
-    }
-    
-    // Send response back to stdout
-    console.log(JSON.stringify(response));
-  } catch (error) {
-    // Handle errors
-    const errorResponse = {
-      type: 'error',
-      error: error.message,
-      status: 'error'
-    };
-    
-    // Add API response details if available
-    if (error.response && error.response.data) {
-      errorResponse.details = error.response.data;
-    }
-    
-    console.log(JSON.stringify(errorResponse));
+    // Error handling
+    this.server.onerror = (error) => console.error("[MCP Error]", error);
+    process.on("SIGINT", async () => {
+      await this.server.close();
+      process.exit(0);
+    });
   }
-});
 
-// Log startup information to stderr (won't affect the protocol)
-console.error('DataForSEO MCP Server started and waiting for requests...');
+  setupToolHandlers() {
+    // List available tools
+    this.server.setRequestHandler(ListToolsRequestSchema, async () => {
+      return {
+        tools: [
+          {
+            name: "dataforseo_serp",
+            description: "Get SERP data from DataForSEO API",
+            inputSchema: {
+              type: "object",
+              properties: {
+                keyword: {
+                  type: "string",
+                  description: "Search keyword"
+                },
+                location_code: {
+                  type: "number",
+                  description: "Location code (default: 2840 for USA)"
+                },
+                language_code: {
+                  type: "string", 
+                  description: "Language code (default: en)"
+                },
+                device: {
+                  type: "string",
+                  description: "Device type (default: desktop)"
+                },
+                os: {
+                  type: "string",
+                  description: "Operating system (default: windows)"
+                }
+              },
+              required: ["keyword"]
+            }
+          },
+          {
+            name: "dataforseo_keywords_data",
+            description: "Get keywords data from DataForSEO API",
+            inputSchema: {
+              type: "object",
+              properties: {
+                keywords: {
+                  type: "array",
+                  items: { type: "string" },
+                  description: "List of keywords"
+                },
+                location_code: {
+                  type: "number",
+                  description: "Location code (default: 2840 for USA)"
+                },
+                language_code: {
+                  type: "string",
+                  description: "Language code (default: en)"
+                }
+              },
+              required: ["keywords"]
+            }
+          },
+          {
+            name: "dataforseo_backlinks",
+            description: "Get backlinks data from DataForSEO API",
+            inputSchema: {
+              type: "object",
+              properties: {
+                target: {
+                  type: "string",
+                  description: "Target domain or URL"
+                },
+                limit: {
+                  type: "number",
+                  description: "Number of results (default: 100)"
+                }
+              },
+              required: ["target"]
+            }
+          },
+          {
+            name: "dataforseo_onpage",
+            description: "Get on-page analysis from DataForSEO API",
+            inputSchema: {
+              type: "object",
+              properties: {
+                url: {
+                  type: "string",
+                  description: "URL to analyze"
+                },
+                check_spell: {
+                  type: "boolean",
+                  description: "Check spelling (default: true)"
+                },
+                enable_javascript: {
+                  type: "boolean",
+                  description: "Enable JavaScript (default: true)"
+                }
+              },
+              required: ["url"]
+            }
+          },
+          {
+            name: "dataforseo_domain_analytics",
+            description: "Get domain analytics from DataForSEO API",
+            inputSchema: {
+              type: "object",
+              properties: {
+                domain: {
+                  type: "string",
+                  description: "Domain to analyze"
+                }
+              },
+              required: ["domain"]
+            }
+          },
+          {
+            name: "dataforseo_app_data",
+            description: "Get app data from DataForSEO API",
+            inputSchema: {
+              type: "object",
+              properties: {
+                app_id: {
+                  type: "string",
+                  description: "App ID to analyze"
+                }
+              },
+              required: ["app_id"]
+            }
+          },
+          {
+            name: "dataforseo_merchant",
+            description: "Get merchant data from DataForSEO API",
+            inputSchema: {
+              type: "object",
+              properties: {
+                keyword: {
+                  type: "string",
+                  description: "Search keyword"
+                },
+                location_code: {
+                  type: "number",
+                  description: "Location code (default: 2840 for USA)"
+                },
+                language_code: {
+                  type: "string",
+                  description: "Language code (default: en)"
+                }
+              },
+              required: ["keyword"]
+            }
+          },
+          {
+            name: "dataforseo_business_data",
+            description: "Get business data from DataForSEO API",
+            inputSchema: {
+              type: "object",
+              properties: {
+                keyword: {
+                  type: "string",
+                  description: "Search keyword"
+                },
+                location_code: {
+                  type: "number",
+                  description: "Location code (default: 2840 for USA)"
+                },
+                language_code: {
+                  type: "string",
+                  description: "Language code (default: en)"
+                }
+              },
+              required: ["keyword"]
+            }
+          }
+        ]
+      };
+    });
+
+    // Handle tool calls
+    this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      const { name, arguments: args } = request.params;
+
+      try {
+        switch (name) {
+          case "dataforseo_serp": {
+            const apiResponse = await apiClient.post('/serp/google/organic/live/advanced', [{
+              keyword: args.keyword,
+              location_code: args.location_code || 2840,
+              language_code: args.language_code || "en",
+              device: args.device || "desktop",
+              os: args.os || "windows"
+            }]);
+            
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(apiResponse.data.tasks[0].result, null, 2)
+                }
+              ]
+            };
+          }
+          
+          case "dataforseo_keywords_data": {
+            const apiResponse = await apiClient.post('/keywords_data/google/search_volume/live', [{
+              keywords: args.keywords,
+              location_code: args.location_code || 2840,
+              language_code: args.language_code || "en"
+            }]);
+            
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(apiResponse.data.tasks[0].result, null, 2)
+                }
+              ]
+            };
+          }
+          
+          case "dataforseo_backlinks": {
+            const apiResponse = await apiClient.post('/backlinks/summary/live', [{
+              target: args.target,
+              limit: args.limit || 100
+            }]);
+            
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(apiResponse.data.tasks[0].result, null, 2)
+                }
+              ]
+            };
+          }
+          
+          case "dataforseo_onpage": {
+            const apiResponse = await apiClient.post('/on_page/instant_pages', [{
+              url: args.url,
+              check_spell: args.check_spell || true,
+              enable_javascript: args.enable_javascript || true
+            }]);
+            
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(apiResponse.data.tasks[0].result, null, 2)
+                }
+              ]
+            };
+          }
+          
+          case "dataforseo_domain_analytics": {
+            const apiResponse = await apiClient.post('/domain_analytics/whois/live', [{
+              domain: args.domain
+            }]);
+            
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(apiResponse.data.tasks[0].result, null, 2)
+                }
+              ]
+            };
+          }
+          
+          case "dataforseo_app_data": {
+            const apiResponse = await apiClient.post('/app_data/google/app_info/live', [{
+              app_id: args.app_id
+            }]);
+            
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(apiResponse.data.tasks[0].result, null, 2)
+                }
+              ]
+            };
+          }
+          
+          case "dataforseo_merchant": {
+            const apiResponse = await apiClient.post('/merchant/google/products/live', [{
+              keyword: args.keyword,
+              location_code: args.location_code || 2840,
+              language_code: args.language_code || "en"
+            }]);
+            
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(apiResponse.data.tasks[0].result, null, 2)
+                }
+              ]
+            };
+          }
+          
+          case "dataforseo_business_data": {
+            const apiResponse = await apiClient.post('/business_data/google/my_business_info/live', [{
+              keyword: args.keyword,
+              location_code: args.location_code || 2840,
+              language_code: args.language_code || "en"
+            }]);
+            
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(apiResponse.data.tasks[0].result, null, 2)
+                }
+              ]
+            };
+          }
+          
+          default:
+            throw new McpError(
+              ErrorCode.MethodNotFound,
+              `Unknown tool: ${name}`
+            );
+        }
+      } catch (error) {
+        if (error instanceof McpError) {
+          throw error;
+        }
+        
+        throw new McpError(
+          ErrorCode.InternalError,
+          `DataForSEO API error: ${error.message}`
+        );
+      }
+    });
+  }
+
+  async run() {
+    const transport = new StdioServerTransport();
+    await this.server.connect(transport);
+    console.error("DataForSEO MCP server running on stdio");
+  }
+}
+
+const server = new DataForSEOServer();
+server.run().catch(console.error);

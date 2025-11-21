@@ -1,5 +1,5 @@
 {
-  "name": "@skobyn/mcp-dataforseo",
+  "name": "@iflow-mcp/mcp-dataforseo",
   "version": "1.0.0",
   "description": "Model Context Protocol server for DataForSEO API",
   "main": "index.js",
@@ -19,6 +19,7 @@
   "author": "skobyn",
   "license": "MIT",
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.22.0",
     "axios": "^1.6.2"
   }
 }
